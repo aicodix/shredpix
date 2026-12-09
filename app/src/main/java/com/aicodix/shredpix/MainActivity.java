@@ -576,10 +576,14 @@ public class MainActivity extends AppCompatActivity {
 				break;
 		}
 		bandWidth = ((bandWidth + 99) / 100) * 100;
-		maxCarrierFrequency = ultrasonicEnabled ? (sampleRate - bandWidth) / 2 : 3000;
-		minCarrierFrequency = channelSelect == 4 ? -maxCarrierFrequency : bandWidth / 2;
+		// keep all tones below the Nyquist frequency, and for real output also 50 Hz above zero,
+		// as the decoder's DC blocker and Hilbert transform remove the lowest frequencies
+		maxCarrierFrequency = (sampleRate - bandWidth) / 2;
+		if (!ultrasonicEnabled)
+			maxCarrierFrequency = Math.min(maxCarrierFrequency, 3000);
+		minCarrierFrequency = channelSelect == 4 ? -maxCarrierFrequency : bandWidth / 2 + 50;
 		if (carrierFrequency < minCarrierFrequency || carrierFrequency > maxCarrierFrequency)
-			carrierFrequency = 1500;
+			carrierFrequency = Math.min(Math.max(1500, minCarrierFrequency), maxCarrierFrequency);
 		binding.carrier.setDisplayedValues(null);
 		binding.carrier.setMaxValue((maxCarrierFrequency - minCarrierFrequency) / 50);
 		binding.carrier.setValue((carrierFrequency - minCarrierFrequency) / 50);

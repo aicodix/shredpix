@@ -27,8 +27,8 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
-import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.net.Uri;
 import android.os.Build;
@@ -138,7 +138,21 @@ public class MainActivity extends AppCompatActivity {
 		int guardLength = symbolLength / 8;
 		int extendedLength = symbolLength + guardLength;
 		int bufferSize = 5 * extendedLength * sampleSize * channelCount;
-		audioTrack = new AudioTrack(AudioManager.STREAM_MUSIC, sampleRate, channelConfig, audioFormat, bufferSize, AudioTrack.MODE_STREAM);
+		AudioAttributes audioAttributes = new AudioAttributes.Builder()
+			.setUsage(AudioAttributes.USAGE_MEDIA)
+			.setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+			.build();
+		AudioFormat outputFormat = new AudioFormat.Builder()
+			.setEncoding(audioFormat)
+			.setSampleRate(sampleRate)
+			.setChannelMask(channelConfig)
+			.build();
+		audioTrack = new AudioTrack.Builder()
+			.setAudioAttributes(audioAttributes)
+			.setAudioFormat(outputFormat)
+			.setBufferSizeInBytes(bufferSize)
+			.setTransferMode(AudioTrack.MODE_STREAM)
+			.build();
 		audioBuffer = new short[extendedLength * channelCount];
 		audioTrack.setPlaybackPositionUpdateListener(audioListener);
 		audioTrack.setPositionNotificationPeriod(extendedLength);

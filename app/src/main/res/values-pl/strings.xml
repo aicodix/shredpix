@@ -4,7 +4,7 @@
 	<string name="channel_default">Domyślny</string>
 	<string name="channel_first">Pierwszy</string>
 	<string name="channel_second">Drugi</string>
-	<string name="channel_analytic">Analiza</string>
+	<string name="channel_analytic">Analityczny</string>
 	<string name="leading_noise">Szum wstępny</string>
 	<string name="quarter_second">Ćwierć sekundy</string>
 	<string name="half_second">Pół sekundy</string>

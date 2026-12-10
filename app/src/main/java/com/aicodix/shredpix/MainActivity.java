@@ -12,6 +12,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.content.IntentCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -57,6 +58,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -90,6 +93,7 @@ public class MainActivity extends AppCompatActivity {
 	private Bitmap resizedBitmap;
 	private ActivityMainBinding binding;
 	private Handler handler;
+	private final ExecutorService executor = Executors.newSingleThreadExecutor();
 	private Menu menu;
 
 	private native boolean createEncoder(int sampleRate);
@@ -182,7 +186,7 @@ public class MainActivity extends AppCompatActivity {
 			return null;
 		Uri uri = intent.getData();
 		if (intent.hasExtra(Intent.EXTRA_STREAM))
-			uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+			uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri.class);
 		if (uri == null)
 			return null;
 		ContentResolver resolver = getContentResolver();
@@ -290,9 +294,9 @@ public class MainActivity extends AppCompatActivity {
 		return bitmap;
 	}
 
-	private Bitmap resizeBitmap(Bitmap bitmap) {
+	private static Bitmap resizeBitmap(Bitmap bitmap, String pixels) {
 		int pixelsMax;
-		switch (pixelCount) {
+		switch (pixels) {
 			case "1M":
 				pixelsMax = 1 << 20;
 				break;
@@ -326,13 +330,19 @@ public class MainActivity extends AppCompatActivity {
 		return Bitmap.createScaledBitmap(bitmap, width, height, true);
 	}
 
-	private byte[] encodeBitmap(Bitmap bitmap) {
+	// before Android 11, there is only WEBP, which compresses lossless at quality 100 since Android 10
+	@SuppressWarnings("deprecation")
+	private static Bitmap.CompressFormat legacyWebP() {
+		return Bitmap.CompressFormat.WEBP;
+	}
+
+	private byte[] encodeBitmap(Bitmap bitmap, String type, boolean lossy) {
 		Bitmap.CompressFormat format;
 		boolean bisect = true;
 		int lowerQuality = 0;
 		int higherQuality = 100;
 		int quality = lowerQuality;
-		switch (imageFormat) {
+		switch (type) {
 			case "JPEG":
 				format = Bitmap.CompressFormat.JPEG;
 				break;
@@ -341,21 +351,21 @@ public class MainActivity extends AppCompatActivity {
 				bisect = false;
 				break;
 			case "WebP":
-				format = Bitmap.CompressFormat.WEBP;
-				if (lossyCompression) {
-					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-						format = Bitmap.CompressFormat.WEBP_LOSSY;
-					else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q)
-						higherQuality = 99;
+				if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+					format = lossy ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP_LOSSLESS;
 				} else {
-					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-						format = Bitmap.CompressFormat.WEBP_LOSSLESS;
-					else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q)
-						quality = 100;
-					else
+					format = legacyWebP();
+					if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+						if (lossy)
+							higherQuality = 99;
+						else
+							quality = 100;
+					} else if (!lossy) {
 						return null;
-					bisect = false;
+					}
 				}
+				if (!lossy)
+					bisect = false;
 				break;
 			default:
 				return null;
@@ -480,24 +490,39 @@ public class MainActivity extends AppCompatActivity {
 		}
 	};
 
-	private final Runnable finishFormat = new Runnable() {
-		@Override
-		public void run() {
-			payloadOkay = false;
-			if (resizedBitmap != null) {
-				payload = encodeBitmap(resizedBitmap);
-				if (payload != null) {
-					Bitmap bitmap = BitmapFactory.decodeByteArray(payload, 0, payload.length);
-					if (bitmap != null) {
-						bitmap.setHasAlpha(false);
-						binding.image.setImageBitmap(bitmap);
-						payloadOkay = payload.length <= payloadSize;
+	// Bitmap.compress() must not run on the main thread, so resize and compress on a worker thread
+	// and show the result on the main thread
+	private void recode(boolean resize) {
+		Bitmap source = resize ? sourceBitmap : resizedBitmap;
+		String pixels = pixelCount;
+		String type = imageFormat;
+		boolean lossy = lossyCompression;
+		executor.execute(() -> {
+			Bitmap resized = resize && source != null ? resizeBitmap(source, pixels) : source;
+			if (resize && resized != null)
+				resized.setHasAlpha(false);
+			byte[] data = resized != null ? encodeBitmap(resized, type, lossy) : null;
+			Bitmap preview = data != null ? BitmapFactory.decodeByteArray(data, 0, data.length) : null;
+			if (preview != null)
+				preview.setHasAlpha(false);
+			handler.post(() -> {
+				if (resize) {
+					resizedBitmap = resized;
+					if (resized != null)
+						binding.image.setImageBitmap(resized);
+				}
+				payloadOkay = false;
+				if (resized != null) {
+					payload = data;
+					if (preview != null) {
+						binding.image.setImageBitmap(preview);
+						payloadOkay = data.length <= payloadSize;
 					}
 				}
-			}
-			doneRecoding();
-		}
-	};
+				doneRecoding();
+			});
+		});
+	}
 
 	private final AdapterView.OnItemSelectedListener formatListener = new AdapterView.OnItemSelectedListener() {
 		@Override
@@ -506,7 +531,7 @@ public class MainActivity extends AppCompatActivity {
 			updateCompressionMethodButton(true);
 			if (doRecode) {
 				busyRecoding();
-				handler.post(finishFormat);
+				recode(false);
 			}
 		}
 
@@ -522,32 +547,11 @@ public class MainActivity extends AppCompatActivity {
 			lossyCompression = isChecked;
 			if (doRecode) {
 				busyRecoding();
-				handler.post(finishFormat);
+				recode(false);
 			}
 		}
 	};
 
-	private final Runnable finishPixels = new Runnable() {
-		@Override
-		public void run() {
-			resizedBitmap = resizeBitmap(sourceBitmap);
-			payloadOkay = false;
-			if (resizedBitmap != null) {
-				resizedBitmap.setHasAlpha(false);
-				binding.image.setImageBitmap(resizedBitmap);
-				payload = encodeBitmap(resizedBitmap);
-				if (payload != null) {
-					Bitmap bitmap = BitmapFactory.decodeByteArray(payload, 0, payload.length);
-					if (bitmap != null) {
-						bitmap.setHasAlpha(false);
-						binding.image.setImageBitmap(bitmap);
-						payloadOkay = payload.length <= payloadSize;
-					}
-				}
-			}
-			doneRecoding();
-		}
-	};
 
 	private final AdapterView.OnItemSelectedListener pixelsListener = new AdapterView.OnItemSelectedListener() {
 		@Override
@@ -555,7 +559,7 @@ public class MainActivity extends AppCompatActivity {
 			pixelCount = adapterView.getItemAtPosition(i).toString();
 			if (doRecode) {
 				busyRecoding();
-				handler.post(finishPixels);
+				recode(true);
 			}
 		}
 
@@ -810,27 +814,7 @@ public class MainActivity extends AppCompatActivity {
 		handler = new Handler(getMainLooper());
 	}
 
-	private final Runnable finishCreate = new Runnable() {
-		@Override
-		public void run() {
-			resizedBitmap = resizeBitmap(sourceBitmap);
-			payloadOkay = false;
-			if (resizedBitmap != null) {
-				resizedBitmap.setHasAlpha(false);
-				binding.image.setImageBitmap(resizedBitmap);
-				payload = encodeBitmap(resizedBitmap);
-				if (payload != null) {
-					Bitmap bitmap = BitmapFactory.decodeByteArray(payload, 0, payload.length);
-					if (bitmap != null) {
-						bitmap.setHasAlpha(false);
-						binding.image.setImageBitmap(bitmap);
-						payloadOkay = payload.length <= payloadSize;
-					}
-				}
-			}
-			doneRecoding();
-		}
-	};
+	private final Runnable finishCreate = () -> recode(true);
 
 	private void setSampleRate(int newSampleRate) {
 		if (audioTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING)
@@ -1157,6 +1141,7 @@ public class MainActivity extends AppCompatActivity {
 	protected void onDestroy() {
 		audioTrack.stop();
 		destroyEncoder();
+		executor.shutdownNow();
 		super.onDestroy();
 	}
 }

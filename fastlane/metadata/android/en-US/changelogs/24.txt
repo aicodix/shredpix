@@ -1,0 +1,5 @@
+* Resizing and compressing the image run in the background, so the app no longer freezes on large images
+* Carrier tones stay above zero and below the Nyquist frequency
+* Replaced deprecated calls
+* Polish translation, thanks to SP1IMJ
+* Chinese translation, thanks to BI9BZW

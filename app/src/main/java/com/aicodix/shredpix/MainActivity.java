@@ -1120,7 +1120,7 @@ public class MainActivity extends AppCompatActivity {
 					sendingChunks = payload.length > payloadSize ? (payload.length + chunkSize - 1) / chunkSize : 1;
 					chunkIndex = 0;
 				}
-				chunksLeft = sendingChunks;
+				chunksLeft = chunksToSend();
 				if (configureChunk())
 					startSending();
 			}
@@ -1261,7 +1261,12 @@ public class MainActivity extends AppCompatActivity {
 	}
 
 	// Any sendingChunks different chunks are enough to recover the picture,
-	// so sending again continues with new ones, to make up for those lost.
+	// so send one more than needed, to make up for a lost one.
+	private int chunksToSend() {
+		return sendingChunks > 1 ? sendingChunks + 1 : 1;
+	}
+
+	// Sending again continues with new chunks, to make up for more lost ones.
 	private boolean configureChunk() {
 		if (chunksLeft < 1)
 			return false;
@@ -1271,8 +1276,8 @@ public class MainActivity extends AppCompatActivity {
 			if (data == null)
 				return false;
 			chunkIndex = (chunkIndex + 1) % (65536 - sendingChunks);
-			int number = sendingChunks - chunksLeft + 1;
-			setTitle(getString(R.string.app_name) + " " + number + "/" + sendingChunks);
+			int number = chunksToSend() - chunksLeft + 1;
+			setTitle(getString(R.string.app_name) + " " + number + "/" + chunksToSend());
 		}
 		--chunksLeft;
 		configureEncoder(data, callTerm(), operationMode, carrierFrequency, noiseSymbols, fancyHeader);

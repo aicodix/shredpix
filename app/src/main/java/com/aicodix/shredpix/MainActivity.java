@@ -845,7 +845,7 @@ public class MainActivity extends AppCompatActivity {
 		final int defaultCarrierFrequency = 1700;
 		final int defaultNoiseSymbols = 6;
 		final String defaultCallSign = "ANONYMOUS";
-		final String defaultImageFormat = "PHOTO";
+		final String defaultImageFormat = "WebP";
 		final String defaultPixelCount = "64K";
 		final int defaultChunkCount = 1;
 		final boolean defaultLossyCompression = true;

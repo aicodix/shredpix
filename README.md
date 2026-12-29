@@ -17,7 +17,7 @@ Using SPC(64512, 43072):
 
 Payload must be smaller or equal to ```5380``` bytes.
 
-PHOTO pictures can also be split into up to ```12``` chunks, each sent in its own transmission, for up to ```64392``` bytes.
+PHOTO pictures can also be split into up to ```12``` chunks, sent seamlessly one after another, for up to ```64392``` bytes.
 They are in the format of [CRS](https://github.com/aicodix/crs): any chunks will do, as long as there are enough different ones.
 One more than needed is always sent, so any one of them can get lost.
 Sending the same picture again makes new chunks, to make up for those lost.

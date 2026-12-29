@@ -23,7 +23,7 @@ Copyright 2021 Ahmet Inan <inan@aicodix.de>
 #include "crc.hh"
 
 struct Interface {
-	virtual void configure(const uint8_t *, const int8_t *, int, int, int, bool) = 0;
+	virtual void configure(const uint8_t *, const int8_t *, int, int, int, bool, bool) = 0;
 
 	virtual bool produce(int16_t *, int) = 0;
 
@@ -66,6 +66,7 @@ class Encoder : public Interface {
 	int count_down = 0;
 	int fancy_line = 0;
 	int noise_count = 0;
+	bool more_follows = false;
 
 	static uint8_t base37_map(int8_t c) {
 		if (c >= '0' && c <= '9')
@@ -286,7 +287,7 @@ public:
 			case 2:
 				payload_symbol();
 				if (++symbol_number == symbol_count)
-					--count_down;
+					count_down = more_follows ? 0 : 1;
 				break;
 			case 1:
 				if (fancy_line) {
@@ -315,7 +316,10 @@ public:
 		return true;
 	}
 
-	void configure(const uint8_t *payload, const int8_t *call_sign, int operation_mode, int carrier_frequency, int noise_symbols, bool fancy_header) final {
+	void configure(const uint8_t *payload, const int8_t *call_sign, int operation_mode, int carrier_frequency, int noise_symbols, bool fancy_header, bool more) final {
+		// the sync symbol directly follows the last payload symbol of the transmission before
+		bool seamless = more_follows && !count_down;
+		more_follows = more;
 		carrier_offset = (carrier_frequency * symbol_length) / RATE;
 		meta_data = (base37(call_sign) << 8) | operation_mode;
 		for (int i = 0; i < 9; ++i)
@@ -325,8 +329,9 @@ public:
 		count_down = 6;
 		fancy_line = 11 * fancy_header;
 		noise_count = noise_symbols;
-		for (int i = 0; i < guard_length; ++i)
-			guard[i] = 0;
+		if (!seamless)
+			for (int i = 0; i < guard_length; ++i)
+				guard[i] = 0;
 		prepare(operation_mode);
 		if (operation_mode) {
 			CODE::Xorshift32 scrambler;

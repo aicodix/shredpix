@@ -101,7 +101,8 @@ Java_com_aicodix_shredpix_MainActivity_configureEncoder(
 	jint operationMode,
 	jint carrierFrequency,
 	jint noiseSymbols,
-	jboolean fancyHeader) {
+	jboolean fancyHeader,
+	jboolean moreFollows) {
 
 	if (!encoder)
 		return;
@@ -122,7 +123,8 @@ Java_com_aicodix_shredpix_MainActivity_configureEncoder(
 		operationMode,
 		carrierFrequency,
 		noiseSymbols,
-		fancyHeader);
+		fancyHeader,
+		moreFollows);
 
 	env->ReleaseByteArrayElements(JNI_callSign, callSign, JNI_ABORT);
 	callSignFail:

@@ -105,7 +105,7 @@ public class MainActivity extends AppCompatActivity {
 
 	private native boolean createEncoder(int sampleRate);
 
-	private native void configureEncoder(byte[] payload, byte[] callSign, int operationMode, int carrierFrequency, int noiseSymbols, boolean fancyHeader);
+	private native void configureEncoder(byte[] payload, byte[] callSign, int operationMode, int carrierFrequency, int noiseSymbols, boolean fancyHeader, boolean moreFollows);
 
 	private native boolean produceEncoder(short[] audioBuffer, int channelSelect);
 
@@ -1105,7 +1105,7 @@ public class MainActivity extends AppCompatActivity {
 		int id = item.getItemId();
 		if (id == R.id.action_ping) {
 			chunksLeft = 0;
-			configureEncoder(null, callTerm(), 0, carrierFrequency, noiseSymbols, fancyHeader);
+			configureEncoder(null, callTerm(), 0, carrierFrequency, noiseSymbols, fancyHeader, false);
 			if (audioTrack.getPlayState() != AudioTrack.PLAYSTATE_PLAYING)
 				startSending();
 			return true;
@@ -1279,8 +1279,11 @@ public class MainActivity extends AppCompatActivity {
 			int number = chunksToSend() - chunksLeft + 1;
 			setTitle(getString(R.string.app_name) + " " + number + "/" + chunksToSend());
 		}
+		// the chunks follow each other seamlessly, with the noise before the first and the fancy header after the last
+		boolean first = chunksLeft == chunksToSend();
 		--chunksLeft;
-		configureEncoder(data, callTerm(), operationMode, carrierFrequency, noiseSymbols, fancyHeader);
+		boolean last = chunksLeft == 0;
+		configureEncoder(data, callTerm(), operationMode, carrierFrequency, first ? noiseSymbols : 0, last && fancyHeader, !last);
 		return true;
 	}
 

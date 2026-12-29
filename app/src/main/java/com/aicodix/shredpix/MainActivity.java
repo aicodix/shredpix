@@ -230,6 +230,15 @@ public class MainActivity extends AppCompatActivity {
 		return Bitmap.createBitmap(pixels, size[0], size[1], Bitmap.Config.ARGB_8888);
 	}
 
+	// Bitmap.sameAs() must not run on the main thread, so compare the pixels
+	private boolean samePhoto(byte[] a, byte[] b) {
+		int[] sizeA = new int[2];
+		int[] sizeB = new int[2];
+		int[] pixelsA = decodePhoto(a, sizeA);
+		int[] pixelsB = decodePhoto(b, sizeB);
+		return pixelsA != null && Arrays.equals(sizeA, sizeB) && Arrays.equals(pixelsA, pixelsB);
+	}
+
 	private int photoCapacity() {
 		return chunkCount > 1 ? chunkCount * chunkSize : payloadSize;
 	}
@@ -253,11 +262,8 @@ public class MainActivity extends AppCompatActivity {
 		if (bitmap == null)
 			return null;
 		// the zeros after the data only do no harm if the data was complete
-		if (photo.length < payloadSize) {
-			Bitmap exact = photoBitmap(photo);
-			if (exact == null || !bitmap.sameAs(exact))
-				return null;
-		}
+		if (photo.length < payloadSize && !samePhoto(photo, data))
+			return null;
 		payload = data;
 		receivedPhoto = photo;
 		enableRecoding(false);

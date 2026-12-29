@@ -58,6 +58,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -1124,7 +1125,8 @@ public class MainActivity extends AppCompatActivity {
 				if (sendingPayload != payload) {
 					sendingPayload = payload;
 					sendingChunks = payload.length > payloadSize ? (payload.length + chunkSize - 1) / chunkSize : 1;
-					chunkIndex = 0;
+					// a random start, so chunks sent after a restart or by other stations most likely differ
+					chunkIndex = new Random().nextInt(65536 - sendingChunks);
 				}
 				chunksLeft = chunksToSend();
 				if (configureChunk())

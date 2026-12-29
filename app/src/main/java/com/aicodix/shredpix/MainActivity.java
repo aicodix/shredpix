@@ -57,6 +57,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
@@ -92,7 +93,8 @@ public class MainActivity extends AppCompatActivity {
 	private byte[] sendingPayload;
 	private int sendingChunks;
 	private int chunksLeft;
-	private int chunkIndex;
+	private final HashSet<Integer> sentChunks = new HashSet<>();
+	private final Random random = new Random();
 	private boolean doRecode;
 	private boolean encoderOkay;
 	private boolean payloadOkay;
@@ -1125,8 +1127,7 @@ public class MainActivity extends AppCompatActivity {
 				if (sendingPayload != payload) {
 					sendingPayload = payload;
 					sendingChunks = payload.length > payloadSize ? (payload.length + chunkSize - 1) / chunkSize : 1;
-					// a random start, so chunks sent after a restart or by other stations most likely differ
-					chunkIndex = new Random().nextInt(65536 - sendingChunks);
+					sentChunks.clear();
 				}
 				chunksLeft = chunksToSend();
 				if (configureChunk())
@@ -1274,16 +1275,28 @@ public class MainActivity extends AppCompatActivity {
 		return sendingChunks > 1 ? sendingChunks + 1 : 1;
 	}
 
+	// Random, so chunks sent after a restart or by other stations most likely differ,
+	// but never the same again for this picture, until there are no others left.
+	private int nextChunk() {
+		int count = 65536 - sendingChunks;
+		if (sentChunks.size() >= count)
+			sentChunks.clear();
+		int ident;
+		do {
+			ident = sendingChunks + random.nextInt(count);
+		} while (!sentChunks.add(ident));
+		return ident;
+	}
+
 	// Sending again continues with new chunks, to make up for more lost ones.
 	private boolean configureChunk() {
 		if (chunksLeft < 1)
 			return false;
 		byte[] data = sendingPayload;
 		if (sendingChunks > 1) {
-			data = encodeChunk(sendingPayload, sendingChunks, sendingChunks + chunkIndex);
+			data = encodeChunk(sendingPayload, sendingChunks, nextChunk());
 			if (data == null)
 				return false;
-			chunkIndex = (chunkIndex + 1) % (65536 - sendingChunks);
 			int number = chunksToSend() - chunksLeft + 1;
 			setTitle(getString(R.string.app_name) + " " + number + "/" + chunksToSend());
 		}

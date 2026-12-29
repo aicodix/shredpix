@@ -1,0 +1,4 @@
+* New image format PHOTO, needs Assempix v1.21 or later to receive
+* PHOTO images can be sent in up to 12 chunks for more quality, plus a spare one, so any one of them can get lost
+* Sending again makes new chunks, to make up for more lost ones
+* PHOTO images received with Assempix are sent again with their original bits, without any generational loss

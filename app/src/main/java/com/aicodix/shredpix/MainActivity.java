@@ -553,8 +553,8 @@ public class MainActivity extends AppCompatActivity {
 	// and show the result on the main thread
 	private void recode(boolean resize) {
 		Bitmap source = resize ? sourceBitmap : resizedBitmap;
-		String pixels = pixelCount;
 		String type = imageFormat;
+		String pixels = type.equals("PHOTO") ? "1M" : pixelCount;
 		boolean lossy = lossyCompression;
 		executor.execute(() -> {
 			Bitmap resized = resize && source != null ? resizeBitmap(source, pixels) : source;
@@ -589,11 +589,14 @@ public class MainActivity extends AppCompatActivity {
 	private final AdapterView.OnItemSelectedListener formatListener = new AdapterView.OnItemSelectedListener() {
 		@Override
 		public void onItemSelected(AdapterView<?> adapterView, View view, int i, long l) {
+			String oldFormat = imageFormat;
 			imageFormat = adapterView.getItemAtPosition(i).toString();
 			updateCompressionMethodButton(true);
+			updatePixelsVisibility();
 			if (doRecode) {
 				busyRecoding();
-				recode(false);
+				// PHOTO ignores the selected size
+				recode(oldFormat.equals("PHOTO") != imageFormat.equals("PHOTO"));
 			}
 		}
 
@@ -787,7 +790,7 @@ public class MainActivity extends AppCompatActivity {
 		final int defaultCarrierFrequency = 1700;
 		final int defaultNoiseSymbols = 6;
 		final String defaultCallSign = "ANONYMOUS";
-		final String defaultImageFormat = "WebP";
+		final String defaultImageFormat = "PHOTO";
 		final String defaultPixelCount = "64K";
 		final boolean defaultLossyCompression = true;
 		final boolean defaultFancyHeader = true;
@@ -850,6 +853,7 @@ public class MainActivity extends AppCompatActivity {
 		binding.call.addTextChangedListener(callListener);
 
 		updateCompressionMethodButton(false);
+		updatePixelsVisibility();
 
 		initAudioTrack();
 
@@ -980,6 +984,13 @@ public class MainActivity extends AppCompatActivity {
 				menu.findItem(R.id.action_set_channel_analytic).setChecked(true);
 				break;
 		}
+	}
+
+	private void updatePixelsVisibility() {
+		int visibility = imageFormat.equals("PHOTO") ? View.GONE : View.VISIBLE;
+		binding.pixelsLabel.setVisibility(visibility);
+		binding.pixels.setVisibility(visibility);
+		binding.pixelsSpace.setVisibility(visibility);
 	}
 
 	private void updateCompressionMethodButton(boolean formatChanged) {

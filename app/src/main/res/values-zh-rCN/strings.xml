@@ -31,6 +31,7 @@
     <string name="image_type">图像格式：</string>
     <string name="lossy_compression">有损压缩</string>
     <string name="image_size">图像大小：</string>
+    <string name="chunks">分块数：</string>
     <string name="force_quit_prompt">确定要强制退出应用吗？</string>
     <string name="enable_ultrasonic_prompt">确定要启用超声频率发射吗？\n\n警告：\n使用较高采样率（44.1 和 48 kHz）时，载波频率可能超过 16 kHz，从而用于超声波传输。长时间暴露在高频声音中可能损伤听力，即使你听不到这些声音也一样。</string>
     <string name="privacy_policy">隐私政策</string>

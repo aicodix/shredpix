@@ -22,5 +22,6 @@ Mode 12: QPSK, 2400 Hz BW and about 16 seconds long
 Mode 13: QPSK, 1600 Hz BW and about 24 seconds long
 
 Payload must be smaller or equal to 5380 bytes.
+PHOTO images can be split into up to 12 chunks for more quality.
 JPEG, PNG, WebP and PHOTO image formats are supported.
 Width and height are limited to between 16 and 1024 pixels.

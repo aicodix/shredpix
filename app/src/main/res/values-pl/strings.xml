@@ -30,6 +30,7 @@
 	<string name="image_type">Typ:</string>
 	<string name="lossy_compression">Kompresja stratna</string>
 	<string name="image_size">Rozmiar:</string>
+	<string name="chunks">Fragmenty:</string>
 	<string name="force_quit_prompt">Czy na pewno wymusić zamknięcie aplikacji?</string>
 	<string name="enable_ultrasonic_prompt">Czy na pewno włączyć nadawanie na częstotliwościach ultradźwiękowych?
 \n\nOSTRZEŻENIE:\nWyższe częstotliwości próbkowania (44,1 i 48 kHz) umożliwiają stosowanie częstotliwości nośnych powyżej 16 kHz do transmisji ultradźwiękowych. Długotrwałe narażenie na dźwięki o wysokim tonie może uszkodzić słuch, nawet jeśli ich nie słyszysz.</string>

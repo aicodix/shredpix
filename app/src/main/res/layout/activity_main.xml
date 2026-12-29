@@ -89,8 +89,19 @@
 					android:layout_width="wrap_content"
 					android:layout_height="match_parent" />
 
+				<TextView
+					android:id="@+id/chunks_label"
+					android:layout_width="wrap_content"
+					android:layout_height="match_parent"
+					android:gravity="center"
+					android:text="@string/chunks" />
+
+				<Spinner
+					android:id="@+id/chunks"
+					android:layout_width="wrap_content"
+					android:layout_height="match_parent" />
+
 				<Space
-					android:id="@+id/pixels_space"
 					android:layout_width="0dp"
 					android:layout_height="match_parent"
 					android:layout_weight="3" />

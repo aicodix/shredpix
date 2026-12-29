@@ -69,6 +69,7 @@ public class MainActivity extends AppCompatActivity {
 	}
 
 	private final int payloadSize = 5380;
+	private final int chunkSize = payloadSize - 14;
 	private boolean lossyCompression;
 	private boolean fancyHeader;
 	private boolean ultrasonicEnabled;
@@ -82,9 +83,15 @@ public class MainActivity extends AppCompatActivity {
 	private String callSign;
 	private String imageFormat;
 	private String pixelCount;
+	private int chunkCount;
 	private AudioTrack audioTrack;
 	private short[] audioBuffer;
 	private byte[] payload;
+	private byte[] receivedPhoto;
+	private byte[] sendingPayload;
+	private int sendingChunks;
+	private int chunksLeft;
+	private int chunkIndex;
 	private boolean doRecode;
 	private boolean encoderOkay;
 	private boolean payloadOkay;
@@ -108,6 +115,8 @@ public class MainActivity extends AppCompatActivity {
 
 	private native int[] decodePhoto(byte[] data, int[] size);
 
+	private native byte[] encodeChunk(byte[] data, int blockCount, int blockIdent);
+
 	private final AudioTrack.OnPlaybackPositionUpdateListener audioListener = new AudioTrack.OnPlaybackPositionUpdateListener() {
 		@Override
 		public void onMarkerReached(AudioTrack ignore) {
@@ -116,7 +125,7 @@ public class MainActivity extends AppCompatActivity {
 
 		@Override
 		public void onPeriodicNotification(AudioTrack audioTrack) {
-			if (produceEncoder(audioBuffer, channelSelect)) {
+			if (produceEncoder(audioBuffer, channelSelect) || (configureChunk() && produceEncoder(audioBuffer, channelSelect))) {
 				audioTrack.write(audioBuffer, 0, audioBuffer.length);
 			} else {
 				audioTrack.stop();
@@ -221,8 +230,17 @@ public class MainActivity extends AppCompatActivity {
 		return Bitmap.createBitmap(pixels, size[0], size[1], Bitmap.Config.ARGB_8888);
 	}
 
-	// Send the original bits again instead of encoding the decoded picture once more.
+	private int photoCapacity() {
+		return chunkCount > 1 ? chunkCount * chunkSize : payloadSize;
+	}
+
 	// PHOTO data can be cut anywhere, so more than what fits is the same as encoded for our size.
+	private byte[] cutPhoto(byte[] photo) {
+		int size = Math.min(photo.length, photoCapacity());
+		return Arrays.copyOf(photo, Math.max(size, payloadSize));
+	}
+
+	// Send the original bits again instead of encoding the decoded picture once more.
 	private Bitmap reusePhoto(byte[] photo) {
 		if (photo.length < 6)
 			return null;
@@ -230,7 +248,7 @@ public class MainActivity extends AppCompatActivity {
 		int height = ((photo[5] & 255) << 8) + (photo[4] & 255) + 1;
 		if (Math.min(width, height) < 16 || Math.max(width, height) > 1024)
 			return null;
-		byte[] data = Arrays.copyOf(photo, payloadSize);
+		byte[] data = cutPhoto(photo);
 		Bitmap bitmap = photoBitmap(data);
 		if (bitmap == null)
 			return null;
@@ -241,6 +259,7 @@ public class MainActivity extends AppCompatActivity {
 				return null;
 		}
 		payload = data;
+		receivedPhoto = photo;
 		enableRecoding(false);
 		return bitmap;
 	}
@@ -331,6 +350,7 @@ public class MainActivity extends AppCompatActivity {
 				recode = true;
 			}
 		}
+		receivedPhoto = null;
 		enableRecoding(recode);
 		if (recode && orientation > 0) {
 			int width = bitmap.getWidth();
@@ -384,18 +404,16 @@ public class MainActivity extends AppCompatActivity {
 		return Bitmap.CompressFormat.WEBP;
 	}
 
-	private byte[] compressPhoto(Bitmap bitmap) {
+	private byte[] compressPhoto(Bitmap bitmap, int capacity) {
 		int width = bitmap.getWidth();
 		int height = bitmap.getHeight();
 		int[] pixels = new int[width * height];
 		bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
-		byte[] data = encodePhoto(pixels, width, height, payloadSize);
-		return data != null ? Arrays.copyOf(data, payloadSize) : null;
+		byte[] data = encodePhoto(pixels, width, height, capacity);
+		return data != null ? Arrays.copyOf(data, Math.max(data.length, payloadSize)) : null;
 	}
 
 	private byte[] encodeBitmap(Bitmap bitmap, String type, boolean lossy) {
-		if (type.equals("PHOTO"))
-			return compressPhoto(bitmap);
 		Bitmap.CompressFormat format;
 		boolean bisect = true;
 		int lowerQuality = 0;
@@ -556,17 +574,21 @@ public class MainActivity extends AppCompatActivity {
 		String type = imageFormat;
 		String pixels = type.equals("PHOTO") ? "1M" : pixelCount;
 		boolean lossy = lossyCompression;
+		int capacity = type.equals("PHOTO") ? photoCapacity() : payloadSize;
 		executor.execute(() -> {
 			Bitmap resized = resize && source != null ? resizeBitmap(source, pixels) : source;
 			if (resize && resized != null)
 				resized.setHasAlpha(false);
-			byte[] data = resized != null ? encodeBitmap(resized, type, lossy) : null;
+			byte[] data = null;
+			if (resized != null)
+				data = type.equals("PHOTO") ? compressPhoto(resized, capacity) : encodeBitmap(resized, type, lossy);
 			Bitmap preview = null;
 			if (data != null)
 				preview = type.equals("PHOTO") ? photoBitmap(data) : BitmapFactory.decodeByteArray(data, 0, data.length);
 			if (preview != null)
 				preview.setHasAlpha(false);
 			Bitmap decoded = preview;
+			byte[] encoded = data;
 			handler.post(() -> {
 				if (resize) {
 					resizedBitmap = resized;
@@ -575,10 +597,10 @@ public class MainActivity extends AppCompatActivity {
 				}
 				payloadOkay = false;
 				if (resized != null) {
-					payload = data;
+					payload = encoded;
 					if (decoded != null) {
 						binding.image.setImageBitmap(decoded);
-						payloadOkay = data.length <= payloadSize;
+						payloadOkay = encoded.length <= capacity;
 					}
 				}
 				doneRecoding();
@@ -625,6 +647,31 @@ public class MainActivity extends AppCompatActivity {
 			if (doRecode) {
 				busyRecoding();
 				recode(true);
+			}
+		}
+
+		@Override
+		public void onNothingSelected(AdapterView<?> adapterView) {
+
+		}
+	};
+
+	private final AdapterView.OnItemSelectedListener chunksListener = new AdapterView.OnItemSelectedListener() {
+		@Override
+		public void onItemSelected(AdapterView<?> adapterView, View view, int i, long l) {
+			if (chunkCount == i + 1)
+				return;
+			chunkCount = i + 1;
+			if (receivedPhoto != null) {
+				Bitmap bitmap = reusePhoto(receivedPhoto);
+				if (bitmap != null) {
+					bitmap.setHasAlpha(false);
+					sourceBitmap = bitmap;
+					binding.image.setImageBitmap(bitmap);
+				}
+			} else if (doRecode) {
+				busyRecoding();
+				recode(false);
 			}
 		}
 
@@ -690,6 +737,7 @@ public class MainActivity extends AppCompatActivity {
 	private void doneRecoding() {
 		binding.format.setEnabled(true);
 		binding.pixels.setEnabled(true);
+		binding.chunks.setEnabled(true);
 		binding.mode.setEnabled(true);
 		binding.carrier.setEnabled(true);
 		binding.call.setEnabled(true);
@@ -725,10 +773,13 @@ public class MainActivity extends AppCompatActivity {
 	}
 
 	private void doneSending() {
+		chunksLeft = 0;
+		setTitle(R.string.app_name);
 		menu.findItem(R.id.action_encode).setEnabled(false);
 		handler.postDelayed(() -> {
 			binding.format.setEnabled(doRecode);
 			binding.pixels.setEnabled(doRecode);
+			binding.chunks.setEnabled(doRecode || receivedPhoto != null);
 			binding.mode.setEnabled(true);
 			binding.carrier.setEnabled(true);
 			binding.call.setEnabled(true);
@@ -741,6 +792,8 @@ public class MainActivity extends AppCompatActivity {
 	private void enableRecoding(boolean enable) {
 		binding.format.setEnabled(enable);
 		binding.pixels.setEnabled(enable);
+		binding.chunks.setEnabled(enable || receivedPhoto != null);
+		updatePixelsVisibility();
 		if (enable)
 			updateCompressionMethodButton(false);
 		else
@@ -760,6 +813,7 @@ public class MainActivity extends AppCompatActivity {
 		state.putString("callSign", callSign);
 		state.putString("imageFormat", imageFormat);
 		state.putString("pixelCount", pixelCount);
+		state.putInt("chunkCount", chunkCount);
 		state.putBoolean("lossyCompression", lossyCompression);
 		state.putBoolean("fancyHeader", fancyHeader);
 		super.onSaveInstanceState(state);
@@ -777,6 +831,7 @@ public class MainActivity extends AppCompatActivity {
 		edit.putString("callSign", callSign);
 		edit.putString("imageFormat", imageFormat);
 		edit.putString("pixelCount", pixelCount);
+		edit.putInt("chunkCount", chunkCount);
 		edit.putBoolean("lossyCompression", lossyCompression);
 		edit.putBoolean("fancyHeader", fancyHeader);
 		edit.apply();
@@ -792,6 +847,7 @@ public class MainActivity extends AppCompatActivity {
 		final String defaultCallSign = "ANONYMOUS";
 		final String defaultImageFormat = "PHOTO";
 		final String defaultPixelCount = "64K";
+		final int defaultChunkCount = 1;
 		final boolean defaultLossyCompression = true;
 		final boolean defaultFancyHeader = true;
 		if (state == null) {
@@ -805,6 +861,7 @@ public class MainActivity extends AppCompatActivity {
 			callSign = pref.getString("callSign", defaultCallSign);
 			imageFormat = pref.getString("imageFormat", defaultImageFormat);
 			pixelCount = pref.getString("pixelCount", defaultPixelCount);
+			chunkCount = pref.getInt("chunkCount", defaultChunkCount);
 			lossyCompression = pref.getBoolean("lossyCompression", defaultLossyCompression);
 			fancyHeader = pref.getBoolean("fancyHeader", defaultFancyHeader);
 		} else {
@@ -817,6 +874,7 @@ public class MainActivity extends AppCompatActivity {
 			callSign = state.getString("callSign", defaultCallSign);
 			imageFormat = state.getString("imageFormat", defaultImageFormat);
 			pixelCount = state.getString("pixelCount", defaultPixelCount);
+			chunkCount = state.getInt("chunkCount", defaultChunkCount);
 			lossyCompression = state.getBoolean("lossyCompression", defaultLossyCompression);
 			fancyHeader = state.getBoolean("fancyHeader", defaultFancyHeader);
 		}
@@ -838,6 +896,12 @@ public class MainActivity extends AppCompatActivity {
 		binding.pixels.setAdapter(pixelsAdapter);
 		binding.pixels.setSelection(pixelsAdapter.getPosition(pixelCount), false);
 		binding.pixels.setOnItemSelectedListener(pixelsListener);
+
+		ArrayAdapter<CharSequence> chunksAdapter = ArrayAdapter.createFromResource(this, R.array.chunk_count, android.R.layout.simple_spinner_item);
+		chunksAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+		binding.chunks.setAdapter(chunksAdapter);
+		binding.chunks.setSelection(chunkCount - 1, false);
+		binding.chunks.setOnItemSelectedListener(chunksListener);
 
 		ArrayAdapter<CharSequence> modeAdapter = ArrayAdapter.createFromResource(this, R.array.operation_modes, android.R.layout.simple_spinner_item);
 		modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -987,10 +1051,11 @@ public class MainActivity extends AppCompatActivity {
 	}
 
 	private void updatePixelsVisibility() {
-		int visibility = imageFormat.equals("PHOTO") ? View.GONE : View.VISIBLE;
-		binding.pixelsLabel.setVisibility(visibility);
-		binding.pixels.setVisibility(visibility);
-		binding.pixelsSpace.setVisibility(visibility);
+		boolean photo = receivedPhoto != null || imageFormat.equals("PHOTO");
+		binding.pixelsLabel.setVisibility(photo ? View.GONE : View.VISIBLE);
+		binding.pixels.setVisibility(photo ? View.GONE : View.VISIBLE);
+		binding.chunksLabel.setVisibility(photo ? View.VISIBLE : View.GONE);
+		binding.chunks.setVisibility(photo ? View.VISIBLE : View.GONE);
 	}
 
 	private void updateCompressionMethodButton(boolean formatChanged) {
@@ -1039,6 +1104,7 @@ public class MainActivity extends AppCompatActivity {
 	public boolean onOptionsItemSelected(MenuItem item) {
 		int id = item.getItemId();
 		if (id == R.id.action_ping) {
+			chunksLeft = 0;
 			configureEncoder(null, callTerm(), 0, carrierFrequency, noiseSymbols, fancyHeader);
 			if (audioTrack.getPlayState() != AudioTrack.PLAYSTATE_PLAYING)
 				startSending();
@@ -1049,8 +1115,14 @@ public class MainActivity extends AppCompatActivity {
 				audioTrack.stop();
 				doneSending();
 			} else {
-				configureEncoder(payload, callTerm(), operationMode, carrierFrequency, noiseSymbols, fancyHeader);
-				startSending();
+				if (sendingPayload != payload) {
+					sendingPayload = payload;
+					sendingChunks = payload.length > payloadSize ? (payload.length + chunkSize - 1) / chunkSize : 1;
+					chunkIndex = 0;
+				}
+				chunksLeft = sendingChunks;
+				if (configureChunk())
+					startSending();
 			}
 			return true;
 		}
@@ -1186,6 +1258,25 @@ public class MainActivity extends AppCompatActivity {
 				updateCarriers();
 			})
 			.show();
+	}
+
+	// Any sendingChunks different chunks are enough to recover the picture,
+	// so sending again continues with new ones, to make up for those lost.
+	private boolean configureChunk() {
+		if (chunksLeft < 1)
+			return false;
+		byte[] data = sendingPayload;
+		if (sendingChunks > 1) {
+			data = encodeChunk(sendingPayload, sendingChunks, sendingChunks + chunkIndex);
+			if (data == null)
+				return false;
+			chunkIndex = (chunkIndex + 1) % (65536 - sendingChunks);
+			int number = sendingChunks - chunksLeft + 1;
+			setTitle(getString(R.string.app_name) + " " + number + "/" + sendingChunks);
+		}
+		--chunksLeft;
+		configureEncoder(data, callTerm(), operationMode, carrierFrequency, noiseSymbols, fancyHeader);
+		return true;
 	}
 
 	private void startSending() {

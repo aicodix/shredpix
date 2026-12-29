@@ -22,6 +22,10 @@ Following image formats are supported:
 * [JPEG](https://en.wikipedia.org/wiki/JPEG)
 * [PNG](https://en.wikipedia.org/wiki/Portable_Network_Graphics)
 * [WebP](https://en.wikipedia.org/wiki/WebP)
+* [PHOTO](https://github.com/xdsopl/photo)
 
 Width and height are limited to between ```16``` and ```1024```.
+
+PHOTO pictures received with Assempix are stored as PNG with the received bits in a private ```phTO``` chunk.
+When such a picture is shared with Shredpix, the same bits are sent again, so there is no generational loss.
 

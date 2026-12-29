@@ -104,6 +104,10 @@ public class MainActivity extends AppCompatActivity {
 
 	private native void destroyEncoder();
 
+	private native byte[] encodePhoto(int[] pixels, int width, int height, int capacity);
+
+	private native int[] decodePhoto(byte[] data, int[] size);
+
 	private final AudioTrack.OnPlaybackPositionUpdateListener audioListener = new AudioTrack.OnPlaybackPositionUpdateListener() {
 		@Override
 		public void onMarkerReached(AudioTrack ignore) {
@@ -209,7 +213,54 @@ public class MainActivity extends AppCompatActivity {
 		return stream;
 	}
 
+	private Bitmap photoBitmap(byte[] data) {
+		int[] size = new int[2];
+		int[] pixels = decodePhoto(data, size);
+		if (pixels == null)
+			return null;
+		return Bitmap.createBitmap(pixels, size[0], size[1], Bitmap.Config.ARGB_8888);
+	}
+
+	// Send the original bits again instead of encoding the decoded picture once more.
+	// PHOTO data can be cut anywhere, so more than what fits is the same as encoded for our size.
+	private Bitmap reusePhoto(byte[] photo) {
+		if (photo.length < 6)
+			return null;
+		int width = ((photo[3] & 255) << 8) + (photo[2] & 255) + 1;
+		int height = ((photo[5] & 255) << 8) + (photo[4] & 255) + 1;
+		if (Math.min(width, height) < 16 || Math.max(width, height) > 1024)
+			return null;
+		byte[] data = Arrays.copyOf(photo, payloadSize);
+		Bitmap bitmap = photoBitmap(data);
+		if (bitmap == null)
+			return null;
+		// the zeros after the data only do no harm if the data was complete
+		if (photo.length < payloadSize) {
+			Bitmap exact = photoBitmap(photo);
+			if (exact == null || !bitmap.sameAs(exact))
+				return null;
+		}
+		payload = data;
+		enableRecoding(false);
+		return bitmap;
+	}
+
 	private Bitmap decodeStream(InputStream stream) {
+		int bufferBytes = 1 << 20;
+		if (!stream.markSupported())
+			stream = new BufferedInputStream(stream, bufferBytes);
+		stream.mark(bufferBytes);
+		byte[] photo = PhotoChunk.extract(stream, bufferBytes);
+		try {
+			stream.reset();
+		} catch (IOException ignore) {
+			return null;
+		}
+		if (photo != null) {
+			Bitmap bitmap = reusePhoto(photo);
+			if (bitmap != null)
+				return bitmap;
+		}
 		BitmapFactory.Options options = new BitmapFactory.Options();
 		options.inJustDecodeBounds = true;
 		boolean useStream = true;
@@ -229,9 +280,6 @@ public class MainActivity extends AppCompatActivity {
 		} catch (IOException ignore) {
 		}
 		if (useStream) {
-			int bufferBytes = 1 << 20;
-			if (!stream.markSupported())
-				stream = new BufferedInputStream(stream, bufferBytes);
 			stream.mark(bufferBytes);
 			BitmapFactory.decodeStream(stream, null, options);
 		}
@@ -336,7 +384,18 @@ public class MainActivity extends AppCompatActivity {
 		return Bitmap.CompressFormat.WEBP;
 	}
 
+	private byte[] compressPhoto(Bitmap bitmap) {
+		int width = bitmap.getWidth();
+		int height = bitmap.getHeight();
+		int[] pixels = new int[width * height];
+		bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+		byte[] data = encodePhoto(pixels, width, height, payloadSize);
+		return data != null ? Arrays.copyOf(data, payloadSize) : null;
+	}
+
 	private byte[] encodeBitmap(Bitmap bitmap, String type, boolean lossy) {
+		if (type.equals("PHOTO"))
+			return compressPhoto(bitmap);
 		Bitmap.CompressFormat format;
 		boolean bisect = true;
 		int lowerQuality = 0;
@@ -502,9 +561,12 @@ public class MainActivity extends AppCompatActivity {
 			if (resize && resized != null)
 				resized.setHasAlpha(false);
 			byte[] data = resized != null ? encodeBitmap(resized, type, lossy) : null;
-			Bitmap preview = data != null ? BitmapFactory.decodeByteArray(data, 0, data.length) : null;
+			Bitmap preview = null;
+			if (data != null)
+				preview = type.equals("PHOTO") ? photoBitmap(data) : BitmapFactory.decodeByteArray(data, 0, data.length);
 			if (preview != null)
 				preview.setHasAlpha(false);
+			Bitmap decoded = preview;
 			handler.post(() -> {
 				if (resize) {
 					resizedBitmap = resized;
@@ -514,8 +576,8 @@ public class MainActivity extends AppCompatActivity {
 				payloadOkay = false;
 				if (resized != null) {
 					payload = data;
-					if (preview != null) {
-						binding.image.setImageBitmap(preview);
+					if (decoded != null) {
+						binding.image.setImageBitmap(decoded);
 						payloadOkay = data.length <= payloadSize;
 					}
 				}
@@ -924,6 +986,7 @@ public class MainActivity extends AppCompatActivity {
 		binding.lossy.setOnCheckedChangeListener(null);
 		switch (imageFormat) {
 			case "JPEG":
+			case "PHOTO":
 				binding.lossy.setChecked(true);
 				binding.lossy.setEnabled(false);
 				lossyCompression = true;

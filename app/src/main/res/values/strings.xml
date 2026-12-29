@@ -39,6 +39,7 @@
 		<item>JPEG</item>
 		<item>PNG</item>
 		<item>WebP</item>
+		<item>PHOTO</item>
 	</string-array>
 	<string name="lossy_compression">Lossy Compression</string>
 	<string name="image_size">Size:</string>
@@ -77,6 +78,7 @@ Your settings are stored in persistent storage and remain on your device.</strin
 \n\nOFDM modem encoder and specification:\nhttps://github.com/aicodix/modem\nBSD Zero Clause License
 \n\nPolar and BCH codes:\nhttps://github.com/aicodix/code\nBSD Zero Clause License
 \n\nFast Fourier Transform:\nhttps://github.com/aicodix/dsp\nBSD Zero Clause License
+\n\nLossy photo compression:\nhttps://github.com/xdsopl/photo\nBSD Zero Clause License
 \n\nLauncher icon:\nhttp://tango.freedesktop.org/Tango_Desktop_Project\nPublic Domain
 \n\nFancy header font:\nhttp://terminus-font.sourceforge.net\nSIL Open Font License
 \n\nDISCLAIMER:\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.</string>

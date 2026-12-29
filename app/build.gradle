@@ -17,6 +17,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags '-std=c++17 -O3 -ffast-math -fno-exceptions -fno-rtti'
+                cFlags '-std=c99 -O3 -ffast-math'
             }
         }
     }
